@@ -1,0 +1,27 @@
+{
+  "name": "node-leak-hunter-example",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An Express server with three classic Node.js memory leaks, their fixes, and the scripts to prove both.",
+  "license": "MIT",
+  "main": "dist/server.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "npm run build && node --expose-gc --inspect dist/server.js",
+    "load": "node dist/scripts/load.js",
+    "verify": "npm run build && node dist/scripts/verify.js",
+    "hunt": "npm run build && node dist/scripts/hunt.js",
+    "analyze": "node dist/scripts/analyze-snapshots.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}

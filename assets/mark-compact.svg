@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 340" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">
+  <title>Mark-Compact in old space: mark from the roots, sweep the rest, compact fragmented pages</title>
+  <rect width="900" height="340" fill="#ffffff"/>
+
+  <g font-weight="700" fill="#0f172a">
+    <text x="30" y="46">1. Mark</text>
+    <text x="30" y="136">2. Sweep</text>
+    <text x="30" y="226">3. Compact</text>
+  </g>
+  <g font-size="13" fill="#475569">
+    <text x="30" y="66">follow references</text>
+    <text x="30" y="82">from the roots</text>
+    <text x="30" y="156">unmarked memory</text>
+    <text x="30" y="172">becomes free space</text>
+    <text x="30" y="246">move live objects</text>
+    <text x="30" y="262">together (some pages)</text>
+  </g>
+
+  <!-- row 1: mark -->
+  <rect x="190" y="30" width="680" height="60" rx="8" fill="#fef3c7" stroke="#d97706"/>
+  <g font-size="13">
+    <rect x="202" y="42" width="90" height="36" rx="5" fill="#dcfce7" stroke="#16a34a"/><text x="247" y="65" text-anchor="middle" fill="#14532d">marked</text>
+    <rect x="300" y="42" width="120" height="36" rx="5" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="360" y="65" text-anchor="middle" fill="#64748b">unreachable</text>
+    <rect x="428" y="42" width="70" height="36" rx="5" fill="#dcfce7" stroke="#16a34a"/><text x="463" y="65" text-anchor="middle" fill="#14532d">marked</text>
+    <rect x="506" y="42" width="150" height="36" rx="5" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="581" y="65" text-anchor="middle" fill="#64748b">unreachable</text>
+    <rect x="664" y="42" width="90" height="36" rx="5" fill="#dcfce7" stroke="#16a34a"/><text x="709" y="65" text-anchor="middle" fill="#14532d">marked</text>
+    <rect x="762" y="42" width="96" height="36" rx="5" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="810" y="65" text-anchor="middle" fill="#64748b">unreachable</text>
+  </g>
+
+  <!-- row 2: sweep -->
+  <rect x="190" y="120" width="680" height="60" rx="8" fill="#fef3c7" stroke="#d97706"/>
+  <g font-size="13">
+    <rect x="202" y="132" width="90" height="36" rx="5" fill="#ffffff" stroke="#f59e0b"/><text x="247" y="155" text-anchor="middle" fill="#78350f">live</text>
+    <text x="360" y="155" text-anchor="middle" fill="#a16207">free</text>
+    <rect x="428" y="132" width="70" height="36" rx="5" fill="#ffffff" stroke="#f59e0b"/><text x="463" y="155" text-anchor="middle" fill="#78350f">live</text>
+    <text x="581" y="155" text-anchor="middle" fill="#a16207">free</text>
+    <rect x="664" y="132" width="90" height="36" rx="5" fill="#ffffff" stroke="#f59e0b"/><text x="709" y="155" text-anchor="middle" fill="#78350f">live</text>
+    <text x="810" y="155" text-anchor="middle" fill="#a16207">free</text>
+  </g>
+
+  <!-- row 3: compact -->
+  <rect x="190" y="210" width="680" height="60" rx="8" fill="#fef3c7" stroke="#d97706"/>
+  <g font-size="13">
+    <rect x="202" y="222" width="90" height="36" rx="5" fill="#ffffff" stroke="#f59e0b"/><text x="247" y="245" text-anchor="middle" fill="#78350f">live</text>
+    <rect x="300" y="222" width="70" height="36" rx="5" fill="#ffffff" stroke="#f59e0b"/><text x="335" y="245" text-anchor="middle" fill="#78350f">live</text>
+    <rect x="378" y="222" width="90" height="36" rx="5" fill="#ffffff" stroke="#f59e0b"/><text x="423" y="245" text-anchor="middle" fill="#78350f">live</text>
+    <text x="668" y="245" text-anchor="middle" fill="#a16207">one big free block</text>
+  </g>
+
+  <text x="30" y="304" font-size="14" fill="#334155">Cost grows with the number of <tspan font-weight="700">live</tspan> objects in old space. V8 marks and sweeps mostly on helper</text>
+  <text x="30" y="324" font-size="14" fill="#334155">threads (Orinoco: incremental, concurrent, parallel), but the pauses still grow as the heap grows.</text>
+</svg>

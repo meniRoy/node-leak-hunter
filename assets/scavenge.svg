@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">
+  <title>Scavenge: copy live objects to the other semi-space; survivors of a second scavenge are promoted</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="900" height="330" fill="#ffffff"/>
+
+  <!-- step labels -->
+  <g font-weight="700" fill="#0f172a">
+    <text x="30" y="34">1. Allocate</text>
+    <text x="330" y="34">2. Scavenge</text>
+    <text x="630" y="34">3. Next scavenge</text>
+  </g>
+  <g font-size="13" fill="#475569">
+    <text x="30" y="54">new objects fill the "from" semi-space</text>
+    <text x="330" y="54">live objects are copied to "to"; the rest is gone</text>
+    <text x="630" y="54">survived twice: moved to old space</text>
+  </g>
+
+  <!-- step 1 -->
+  <rect x="30" y="72" width="240" height="150" rx="10" fill="#dbeafe" stroke="#2563eb"/>
+  <text x="150" y="94" text-anchor="middle" font-size="13" fill="#1e3a8a">from</text>
+  <g font-size="14">
+    <rect x="48" y="106" width="96" height="40" rx="6" fill="#dcfce7" stroke="#16a34a"/><text x="96" y="131" text-anchor="middle" fill="#14532d">A (live)</text>
+    <rect x="156" y="106" width="96" height="40" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="204" y="131" text-anchor="middle" fill="#64748b">B (dead)</text>
+    <rect x="48" y="160" width="96" height="40" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="96" y="185" text-anchor="middle" fill="#64748b">C (dead)</text>
+    <rect x="156" y="160" width="96" height="40" rx="6" fill="#dcfce7" stroke="#16a34a"/><text x="204" y="185" text-anchor="middle" fill="#14532d">D (live)</text>
+  </g>
+
+  <path d="M276,147 L322,147" stroke="#475569" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- step 2 -->
+  <rect x="330" y="72" width="240" height="150" rx="10" fill="#dbeafe" stroke="#2563eb"/>
+  <text x="450" y="94" text-anchor="middle" font-size="13" fill="#1e3a8a">to (now the new "from")</text>
+  <g font-size="14">
+    <rect x="348" y="106" width="96" height="40" rx="6" fill="#dcfce7" stroke="#16a34a"/><text x="396" y="131" text-anchor="middle" fill="#14532d">A</text>
+    <rect x="456" y="106" width="96" height="40" rx="6" fill="#dcfce7" stroke="#16a34a"/><text x="504" y="131" text-anchor="middle" fill="#14532d">D</text>
+    <rect x="348" y="160" width="96" height="40" rx="6" fill="#ffffff" stroke="#93c5fd"/><text x="396" y="185" text-anchor="middle" fill="#64748b">E (new)</text>
+  </g>
+
+  <path d="M576,147 L622,147" stroke="#475569" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- step 3 -->
+  <rect x="630" y="72" width="240" height="150" rx="10" fill="#fef3c7" stroke="#d97706"/>
+  <text x="750" y="94" text-anchor="middle" font-size="13" fill="#78350f">old space</text>
+  <g font-size="14">
+    <rect x="648" y="106" width="96" height="40" rx="6" fill="#ffffff" stroke="#f59e0b"/><text x="696" y="131" text-anchor="middle" fill="#78350f">A</text>
+    <rect x="756" y="106" width="96" height="40" rx="6" fill="#ffffff" stroke="#f59e0b"/><text x="804" y="131" text-anchor="middle" fill="#78350f">D</text>
+  </g>
+  <text x="750" y="186" text-anchor="middle" font-size="13" fill="#78350f">only a major GC can free them now</text>
+
+  <text x="30" y="266" font-size="14" fill="#334155">Cost depends on what <tspan font-weight="700">survives</tspan>, not on what dies: dead objects are never even touched.</text>
+  <text x="30" y="292" font-size="14" fill="#334155">That's why short-lived request objects are nearly free, and why objects that stay reachable end up in old space.</text>
+</svg>
