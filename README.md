@@ -1,219 +1,39 @@
 # Node Leak Hunter
 
-**Find memory leaks in Node.js with three heap snapshots.**
+**How memory leaks happen in Node.js, how to find them with three heap snapshots, and how to fix them.**
 
-`snip3` takes three heap snapshots of your running app, keeps only what was created while you ran the suspect code and is still alive after a wait, and writes that out as `.heapsnapshot` files you can open in Chrome DevTools: one with just the leaked entries, and one that also has the retainer chains that show *why* each of them is still alive. You see the leak without the thousands of rows of normal work that a two-snapshot comparison buries it in.
+This repository is a guide to memory leaks in Node.js: how V8's garbage collector decides what to keep, what a leak is in those terms, the common causes, and the three-snapshot method (Snip3) for finding one. It comes with:
 
-Real output from the demo server in this repo (`npm run hunt`, 300 requests to its event-listener leak), shortened:
-
-```
-  New since snapshot 1 (what a two-snapshot diff shows):      9,949 entries     6.7 MB
-  ...and still alive in snapshot 3 (the leak suspects):        3,131 entries     6.2 MB
-
-Held by your app: 1,602 entries, 5.9 MB, grouped by constructor:
-
-      count   self size  constructor
-        685      5.9 MB  (string)
-        300     16.4 KB  (closure) anonymous
-        300     11.7 KB  RequestContext
-        300     11.7 KB  (Context)
-
-Why they are still alive: ...
-
-  RequestContext
-    <- context in (Context)
-    <- context in (closure) anonymous
-    <- [20] in Array
-    <- config-changed in Object
-    <- _events in EventEmitter
-    <- appEvents in Object
-    ...
-```
-
-300 requests, 300 `RequestContext` objects, each held by a listener on the `appEvents` emitter: that's the leak. The strings are their payloads.
-
-The repo also has:
-
-- **A guide** to how leaks happen in Node.js, how V8's garbage collector decides what to keep, the common causes, and the [three-snapshot method](#heap-snapshot-comparison-the-snip3-hunt-method) the tool automates.
 - **A demo server** ([`express-example/`](./express-example)) with three classic leaks, the fix for each, and scripts that prove both.
+- **The snip3 tool**, a command-line tool and library that runs the three-snapshot method against your own app. See [The snip3 tool](#the-snip3-tool) at the end of this page.
 - **An AI agent skill** ([`skills/find-node-memory-leaks/SKILL.md`](./skills/find-node-memory-leaks/SKILL.md)) that teaches a coding agent to hunt leaks with this method.
 - **A meetup talk** with speaker notes: [`talk/Hunting-Memory-Leaks-in-Nodejs.pptx`](./talk/Hunting-Memory-Leaks-in-Nodejs.pptx). It opens in PowerPoint, Keynote and LibreOffice; for Google Slides, upload it to Google Drive and open it with Google Slides. To just read it on GitHub, open the [PDF copy](./talk/Hunting-Memory-Leaks-in-Nodejs.pdf).
 
+Most of the ideas apply to browser JavaScript too, especially heap snapshot comparison.
+
+> Some concepts are simplified for clarity. See [References](#references) for the full details.
+
 ## Contents
 
-- [Quick start](#quick-start)
-- [Using snip3 on your app](#using-snip3-on-your-app)
-- [Reading the results](#reading-the-results)
-- [The two output files](#the-two-output-files)
-- [Command reference](#command-reference)
-- [Using it as a library](#using-it-as-a-library)
-- [Limits and safety](#limits-and-safety)
-- [Working on snip3](#working-on-snip3)
-- The guide:
-  - [What is a memory leak?](#what-is-a-memory-leak)
-  - [Understanding memory leaks in Node.js](#understanding-memory-leaks-in-nodejs)
-  - [Common causes of memory leaks](#common-causes-of-memory-leaks-in-nodejs)
-  - [Tips and tricks for debugging leaks](#tips-and-tricks-for-debugging-memory-leaks)
-  - [Heap snapshot comparison: the Snip3 Hunt method](#heap-snapshot-comparison-the-snip3-hunt-method)
-  - [Running the example](#running-the-example)
-  - [Tools](#tools)
-  - [References](#references)
-
-## Quick start
-
-Requires Node.js 22 or newer, and nothing else at run time. The first `npx` run takes a little longer because npm builds the tool (it's written in TypeScript).
-
-```bash
-# 1. Start your app with the inspector on (it listens on 127.0.0.1:9229)
-node --inspect server.js
-
-# 2. In another terminal: snapshot, run the suspect code, snapshot, wait, snapshot, compare
-npx github:meniRoy/node-leak-hunter capture --inspect 9229 \
-  --trigger "npx autocannon -a 2000 http://localhost:3000/orders"
-```
-
-Or install it once and use the `snip3` command:
-
-```bash
-npm install -g github:meniRoy/node-leak-hunter
-snip3 --help
-```
-
-## Using snip3 on your app
-
-### Let snip3 take the snapshots: `snip3 capture`
-
-`capture` connects to your running process through the inspector protocol and does the whole method in the right order:
-
-1. GC, then **snapshot 1** (the baseline)
-2. runs your **trigger** command: whatever exercises the code you suspect, like a load test, a script that calls one endpoint, or a job
-3. GC, then **snapshot 2**
-4. **waits** (60 seconds by default), so requests finish, caches with a TTL expire and other temporary data is released
-5. GC, then **snapshot 3**, and the comparison
-
-```bash
-snip3 capture --inspect 9229 --trigger "<command that runs the suspect code>" --wait 60
-```
-
-- **Which process:** `--inspect` takes a port, `host:port` or a `ws://` URL. If the app is already running without `--inspect`, use `--pid <pid>`: snip3 turns on its inspector, like sending it `SIGUSR1` (this also works on Windows).
-- **Warm up first:** if the first call of the code path loads modules, fills caches or compiles templates, pass `--warmup "<command>"` (or call it once yourself) so those one-time allocations land before snapshot 1.
-- **No trigger command?** Leave out `--trigger`, and snip3 waits after snapshot 1 for you to use the app by hand (click through the UI, replay requests), then press Enter.
-- **Trigger enough times:** 100 or more calls make a leak stand out. A count that matches your number of calls is the strongest clue.
-- **Wait long enough:** longer than your request timeouts, cache TTLs and batch intervals. If normal work still shows up in the results, raise `--wait`.
-
-The three snapshots and the two output files are saved in `./snip3-<time>/` (or `--dir`).
-
-### Compare snapshots you already have: `snip3 diff`
-
-```bash
-snip3 diff snapshot-1.heapsnapshot snapshot-2.heapsnapshot snapshot-3.heapsnapshot
-```
-
-All three must come from the **same process**, taken in this order, with the suspect code run between 1 and 2 and a wait between 2 and 3. Ways to take them:
-
-- Chrome DevTools: `chrome://inspect`, the Memory tab, **Take snapshot**, then **Save**
-- `node --heapsnapshot-signal=SIGUSR2 app.js`, then `kill -USR2 <pid>` for each snapshot (Linux and macOS)
-- `require('node:v8').writeHeapSnapshot()` from your own code
-
-V8 runs a full garbage collection before every heap snapshot, so you don't need `--expose-gc`.
-
-### How it decides what leaked
-
-V8 gives every heap entry an id the first time a snapshot sees it, in increasing order, and keeps that id while the entry lives. So in snapshot 3, an entry whose id is above snapshot 1's highest id and at most snapshot 2's highest id was allocated between snapshot 1 and 2, and survived until snapshot 3. That's the same rule DevTools uses for its "Objects allocated between Snapshot 1 and Snapshot 2" filter. snip3 keeps **every kind of entry** that matches: objects, strings, closures, arrays, compiled code, numbers and V8 internals.
-
-## Reading the results
-
-The report has four parts:
-
-1. **The two totals.** "New since snapshot 1" is what a plain two-snapshot comparison would show you. "Still alive in snapshot 3" is what's left after the wait: the suspects. If the second number is close to zero, the code you triggered doesn't leak.
-2. **Held by your app**, grouped by constructor and sorted by count. This is where the leak is. Look for:
-   - a **count that matches how many times you ran the code** (300 requests, 300 `RequestContext`): one leaked object per call
-   - your own classes, or `(closure)` and `(Context)` groups of the same size: a listener or callback that holds on to its scope
-   - `(string)` and `(array)` with a large size but no matching class: data held by something else in the list
-3. **Held only by V8 itself**: compiled code, interned strings and object shapes, reached only through V8's own tables. Running new code creates these. They're listed separately because they're rarely the leak; if they keep growing across many runs, you may be generating code at run time (`new Function`, `eval`, a template engine compiling on every request).
-4. **Why they are still alive**: the shortest retainer path for one example of each group, from the object up to a GC root. Read it from the top: `RequestContext` is held by `context in (Context)`, which belongs to a `(closure)`, stored at `[20] in Array`, the `config-changed` entry of the `_events` of an `EventEmitter` called `appEvents`. The fix goes where the path ends in your code: remove the listener, bound the cache, clear the timer.
-
-`--json` prints the same result as JSON, for scripts and AI agents.
-
-## The two output files
-
-Every run writes two files next to snapshot 3 (or into `--out-dir`). Open them in Chrome DevTools: open any tab, press F12, go to the **Memory** tab and click **Load profile**.
-
-| File | What's in it | Use it to |
-|---|---|---|
-| `snip3-leaks.heapsnapshot` | Only the leaked entries, plus the one root node every snapshot needs | See exactly what leaked, and how much, in the Summary view |
-| `snip3-retainers.heapsnapshot` | The leaked entries plus every entry on their shortest retainer paths, up to the GC roots | Click a leaked object and read in the **Retainers** pane why it's still alive |
-
-The extra entries in the retainers file are the things that hold on to the leak: the event emitter, its listener arrays, the module that exports it, and so on up to the root. They weren't allocated between snapshot 1 and 2, so they aren't part of the leak, but without them DevTools can't draw the chain. In the demo's listener run, the leaks file has the 3,131 leaked entries and the root; the retainers file adds 1,011 entries on their paths.
-
-In the leaks-only file, a leaked entry whose real holder isn't itself leaked hangs directly off the root, so its Retainers pane shows `[n] in (root)`. Chains between leaked entries are kept, though: a leaked `RequestContext` still shows the leaked closure and scope that hold it.
-
-DevTools' Summary never lists some of V8's own bookkeeping entries (mostly `(system)`), and how many it hides depends on how they're connected. So the Summary total can differ a little from snip3's count: in the demo run, DevTools' own "Objects allocated between Snapshot 1 and Snapshot 2" filter on snapshot 3 shows 2,845 entries, the leaks file shows 2,973, and snip3 counts 3,131. Your app's classes come out the same in all three (300 `RequestContext` in each).
-
-Only want one? Use `--output leaks` or `--output retainers`. `--no-out` writes neither and only prints the report.
-
-## Command reference
-
-```
-snip3 diff <snapshot1> <snapshot2> <snapshot3> [options]
-snip3 capture (--inspect <port|host:port|ws-url> | --pid <pid>) [options]
-
-  --output <which>  both (default), leaks, retainers or none
-  --no-out          same as --output none: only print the report
-  --out-dir <dir>   where to write the output files (default: next to snapshot 3)
-  --json            print the result as JSON
-  --top <n>         how many groups to list (default 15)
-
-capture only:
-  --trigger <cmd>   shell command that runs the suspect code between snapshot 1 and 2
-  --warmup <cmd>    shell command to run once before snapshot 1
-  --wait <seconds>  pause between snapshot 2 and 3 (default 60)
-  --dir <dir>       where to save the snapshots (default ./snip3-<time>)
-  --port <port>     inspector port to use with --pid (default 9229)
-```
-
-Exit codes: 0 done, 1 error, 2 bad arguments.
-
-## Using it as a library
-
-```js
-const { capture, diff, formatReport } = require('node-leak-hunter');
-
-// against a running process, with the trigger as a function
-const result = await capture({
-  inspect: 9229,
-  trigger: async () => { for (let i = 0; i < 300; i++) await fetch('http://localhost:3000/watch'); },
-  wait: 30_000,
-});
-console.log(formatReport(result));
-
-// or in a test, against the current process
-const inProcess = await capture({ self: true, trigger: () => runSuspectCode(), wait: 1_000, output: 'none' });
-const suspects = inProcess.leaked.groups.filter((g) => !g.internal);
-
-// or on snapshots you already have
-const fromFiles = await diff('s1.heapsnapshot', 's2.heapsnapshot', 's3.heapsnapshot', { output: 'leaks', outDir: 'out' });
-console.log(fromFiles.outputs.leaks?.file);
-```
-
-It's written in TypeScript, so the types come with it (`import { capture, type CaptureOptions } from 'node-leak-hunter'`). The demo server's [`hunt`](./express-example/src/scripts/hunt.ts) script uses the library this way.
-
-## Limits and safety
-
-- **One process.** All three snapshots must come from the same running process: after a restart, ids start over. Worker threads have their own heaps and aren't included.
-- **Snapshots pause the app.** Taking a heap snapshot stops the process for a moment (about a second per few hundred MB) and can temporarily use extra memory. Prefer staging or a single instance taken out of the load balancer.
-- **Memory for the comparison.** snip3 reads snapshots as a stream, so files bigger than 512 MB work, but it needs roughly the size of snapshot 3 in free memory.
-- **The inspector is powerful.** Anyone who can reach it can run code in your process. Keep it on `127.0.0.1` (the default), and turn it off afterwards.
-- **Retained sizes in the output files are partial.** DevTools recalculates them from the smaller graph, so they're lower than in the full heap. Counts and self sizes are exact; for full retained sizes, open snapshot 3 itself and use the "Objects allocated between Snapshot 1 and Snapshot 2" filter.
-
-## Working on snip3
-
-The tool is TypeScript: the code is in [`src/`](./src), the command in [`bin/`](./bin) and the tests in [`test/`](./test). `npm install` builds it into `dist/` (git ignores that folder), and so does installing it from GitHub.
-
-```bash
-npm install      # installs TypeScript and builds dist/
-npm test         # builds, then runs the tests (they start a small leaky server and hunt in it)
-```
+- [What is a memory leak?](#what-is-a-memory-leak)
+- [Understanding memory leaks in Node.js](#understanding-memory-leaks-in-nodejs)
+- [Common causes of memory leaks](#common-causes-of-memory-leaks-in-nodejs)
+- [Tips and tricks for debugging leaks](#tips-and-tricks-for-debugging-memory-leaks)
+- [Heap snapshot comparison: the Snip3 Hunt method](#heap-snapshot-comparison-the-snip3-hunt-method)
+- [Running the example](#running-the-example)
+- [Tools](#tools)
+- [References](#references)
+- [The snip3 tool](#the-snip3-tool)
+  - [Three ways to use the Snip3 method](#three-ways-to-use-the-snip3-method)
+  - [Quick start](#quick-start)
+  - [What the output looks like](#what-the-output-looks-like)
+  - [Using snip3 on your app](#using-snip3-on-your-app)
+  - [Reading the results](#reading-the-results)
+  - [The two output files](#the-two-output-files)
+  - [Command reference](#command-reference)
+  - [Using it as a library](#using-it-as-a-library)
+  - [Limits and safety](#limits-and-safety)
+  - [Working on snip3](#working-on-snip3)
 
 ## What is a Memory Leak?
 
@@ -579,7 +399,7 @@ The third snapshot is what separates the leak from the noise: anything that was 
 
 **In Chrome DevTools:** load all three snapshots, select snapshot 3, and in the Summary view choose **Objects allocated between Snapshot 1 and Snapshot 2**. That view shows exactly the objects from step 5.
 
-**Automated:** the [`snip3`](#quick-start) command runs all five steps against your own app (`snip3 capture`), or compares three snapshots you already took (`snip3 diff`). In the demo server, `npm run hunt` does the same against one of its leaks.
+**Automated:** the snip3 tool in this repo runs all five steps against your own app (`snip3 capture`), or compares three snapshots you already took (`snip3 diff`). See [The snip3 tool](#the-snip3-tool) at the end of this page for how to use it, and the other ways to apply the method. In the demo server, `npm run hunt` does the same against one of its leaks.
 
 Here is a real run against the demo's event-listener leak (300 requests, with background work running the whole time):
 
@@ -648,7 +468,7 @@ The server also runs a small background job that allocates and discards data all
 
 ## Tools
 
-- **snip3** (this repo): the three-snapshot method from the command line, with a leak-only `.heapsnapshot` for DevTools. See [Quick start](#quick-start).
+- **snip3** (this repo): the three-snapshot method from the command line, with small `.heapsnapshot` files of just the leak for DevTools. See [The snip3 tool](#the-snip3-tool).
 - **Chrome DevTools**: start Node with `--inspect`, open `chrome://inspect`, and use the Memory tab for heap snapshots and allocation timelines.
 - **`v8.writeHeapSnapshot()`**: write a snapshot from code, as the example's `/debug/snapshot` endpoint does.
 - **`--heapsnapshot-near-heap-limit=<n>`**: Node writes snapshots automatically when the heap gets close to its limit, so you can capture a leak right before the process would crash.
@@ -666,6 +486,208 @@ The server also runs a small background job that allocates and discards data all
 - Jest 22 release notes: [Experimental leak detection](https://jestjs.io/blog/2017/12/18/jest-22#experimental-leak-detection), and the implementation in [jestjs/jest#12973](https://github.com/jestjs/jest/pull/12973)
 - [Experiments with the JavaScript garbage collector](https://dev.to/codux/experiments-with-the-javascript-garbage-collector-2ae3) (dev.to)
 - Leak hunting in Node.js core: [nodejs/node#53335](https://github.com/nodejs/node/issues/53335), [test-primitive-timer-leak.js](https://github.com/nodejs/node/blob/main/test/parallel/test-primitive-timer-leak.js), [test/common/gc.js](https://github.com/nodejs/node/blob/main/test/common/gc.js)
+
+## The snip3 tool
+
+snip3 runs the [three-snapshot method](#heap-snapshot-comparison-the-snip3-hunt-method) described above against your own app. It takes the three heap snapshots, keeps only what was created while you ran the suspect code and is still alive after a wait, and writes that out as small `.heapsnapshot` files.
+
+### Three ways to use the Snip3 method
+
+You don't need the tool to use the method. There are three ways to do it, and they all find the same leaked objects:
+
+1. **By hand, in Chrome DevTools.** Start your app with `--inspect`, open `chrome://inspect` and go to the **Memory** tab. Take snapshot 1, run the code you suspect many times, take snapshot 2, wait a minute, and take snapshot 3. Then click snapshot 3, and in the **Summary** view change the "All objects" dropdown to **Objects allocated between Snapshot 1 and Snapshot 2**. What's listed is the leak and very little else. This needs nothing but Chrome, and it's a good way to see the method work for the first time.
+2. **With snip3.** `snip3 capture` does the same steps for you, in the right order, against a running process: it forces garbage collection before every snapshot, runs your trigger command, waits, and compares. `snip3 diff` does the comparison on three snapshots you already have. Either way you get a report in the terminal and two small `.heapsnapshot` files: one with only the leaked entries, one that also has the chains of objects keeping them alive.
+3. **Hand the small file to another tool, or to an AI.** A heap snapshot of a real service is hundreds of megabytes with millions of entries, and almost all of it is normal. snip3's output files hold only what leaked: in the demo's listener run, each snapshot is about 9 MB and the leaks-only file is about 450 KB. `--json` gives the same result as structured data. That makes them practical to feed into a script, a diff tool or an AI assistant and ask it to look for anything unusual: it only has to read the leak, not the whole heap. The [agent skill](./skills/find-node-memory-leaks/SKILL.md) in this repo shows an AI how to do that.
+
+The output files are ordinary heap snapshots, so you can also open them in Chrome DevTools (Memory tab, **Load profile**) to look around, click on objects and check that the method found what you expected.
+
+### Quick start
+
+Requires Node.js 22 or newer, and nothing else at run time. The first `npx` run takes a little longer because npm builds the tool (it's written in TypeScript).
+
+```bash
+# 1. Start your app with the inspector on (it listens on 127.0.0.1:9229)
+node --inspect server.js
+
+# 2. In another terminal: snapshot, run the suspect code, snapshot, wait, snapshot, compare
+npx github:meniRoy/node-leak-hunter capture --inspect 9229 \
+  --trigger "npx autocannon -a 2000 http://localhost:3000/orders"
+```
+
+Or install it once and use the `snip3` command:
+
+```bash
+npm install -g github:meniRoy/node-leak-hunter
+snip3 --help
+```
+
+### What the output looks like
+
+This is real output from the demo server in this repo (`npm run hunt`, 300 requests to its event-listener leak), shortened:
+
+```
+  New since snapshot 1 (what a two-snapshot diff shows):      9,949 entries     6.7 MB
+  ...and still alive in snapshot 3 (the leak suspects):        3,131 entries     6.2 MB
+
+Held by your app: 1,602 entries, 5.9 MB, grouped by constructor:
+
+      count   self size  constructor
+        685      5.9 MB  (string)
+        300     16.4 KB  (closure) anonymous
+        300     11.7 KB  RequestContext
+        300     11.7 KB  (Context)
+
+Why they are still alive: ...
+
+  RequestContext
+    <- context in (Context)
+    <- context in (closure) anonymous
+    <- [20] in Array
+    <- config-changed in Object
+    <- _events in EventEmitter
+    <- appEvents in Object
+    ...
+```
+
+300 requests, 300 `RequestContext` objects, each held by a listener on the `appEvents` emitter: that's the leak. The strings are their payloads.
+
+300 requests, 300 `RequestContext` objects, each one held by a listener on the `appEvents` emitter, and the strings are their payloads. The next sections explain how to read this.
+
+### Using snip3 on your app
+
+#### Let snip3 take the snapshots: `snip3 capture`
+
+`capture` connects to your running process through the inspector protocol and does the whole method in the right order:
+
+1. GC, then **snapshot 1** (the baseline)
+2. runs your **trigger** command: whatever exercises the code you suspect, like a load test, a script that calls one endpoint, or a job
+3. GC, then **snapshot 2**
+4. **waits** (60 seconds by default), so requests finish, caches with a TTL expire and other temporary data is released
+5. GC, then **snapshot 3**, and the comparison
+
+```bash
+snip3 capture --inspect 9229 --trigger "<command that runs the suspect code>" --wait 60
+```
+
+- **Which process:** `--inspect` takes a port, `host:port` or a `ws://` URL. If the app is already running without `--inspect`, use `--pid <pid>`: snip3 turns on its inspector, like sending it `SIGUSR1` (this also works on Windows).
+- **Warm up first:** if the first call of the code path loads modules, fills caches or compiles templates, pass `--warmup "<command>"` (or call it once yourself) so those one-time allocations land before snapshot 1.
+- **No trigger command?** Leave out `--trigger`, and snip3 waits after snapshot 1 for you to use the app by hand (click through the UI, replay requests), then press Enter.
+- **Trigger enough times:** 100 or more calls make a leak stand out. A count that matches your number of calls is the strongest clue.
+- **Wait long enough:** longer than your request timeouts, cache TTLs and batch intervals. If normal work still shows up in the results, raise `--wait`.
+
+The three snapshots and the two output files are saved in `./snip3-<time>/` (or `--dir`).
+
+#### Compare snapshots you already have: `snip3 diff`
+
+```bash
+snip3 diff snapshot-1.heapsnapshot snapshot-2.heapsnapshot snapshot-3.heapsnapshot
+```
+
+All three must come from the **same process**, taken in this order, with the suspect code run between 1 and 2 and a wait between 2 and 3. Ways to take them:
+
+- Chrome DevTools: `chrome://inspect`, the Memory tab, **Take snapshot**, then **Save**
+- `node --heapsnapshot-signal=SIGUSR2 app.js`, then `kill -USR2 <pid>` for each snapshot (Linux and macOS)
+- `require('node:v8').writeHeapSnapshot()` from your own code
+
+V8 runs a full garbage collection before every heap snapshot, so you don't need `--expose-gc`.
+
+#### How it decides what leaked
+
+V8 gives every heap entry an id the first time a snapshot sees it, in increasing order, and keeps that id while the entry lives. So in snapshot 3, an entry whose id is above snapshot 1's highest id and at most snapshot 2's highest id was allocated between snapshot 1 and 2, and survived until snapshot 3. That's the same rule DevTools uses for its "Objects allocated between Snapshot 1 and Snapshot 2" filter. snip3 keeps **every kind of entry** that matches: objects, strings, closures, arrays, compiled code, numbers and V8 internals.
+
+### Reading the results
+
+The report has four parts:
+
+1. **The two totals.** "New since snapshot 1" is what a plain two-snapshot comparison would show you. "Still alive in snapshot 3" is what's left after the wait: the suspects. If the second number is close to zero, the code you triggered doesn't leak.
+2. **Held by your app**, grouped by constructor and sorted by count. This is where the leak is. Look for:
+   - a **count that matches how many times you ran the code** (300 requests, 300 `RequestContext`): one leaked object per call
+   - your own classes, or `(closure)` and `(Context)` groups of the same size: a listener or callback that holds on to its scope
+   - `(string)` and `(array)` with a large size but no matching class: data held by something else in the list
+3. **Held only by V8 itself**: compiled code, interned strings and object shapes, reached only through V8's own tables. Running new code creates these. They're listed separately because they're rarely the leak; if they keep growing across many runs, you may be generating code at run time (`new Function`, `eval`, a template engine compiling on every request).
+4. **Why they are still alive**: the shortest retainer path for one example of each group, from the object up to a GC root. Read it from the top: `RequestContext` is held by `context in (Context)`, which belongs to a `(closure)`, stored at `[20] in Array`, the `config-changed` entry of the `_events` of an `EventEmitter` called `appEvents`. The fix goes where the path ends in your code: remove the listener, bound the cache, clear the timer.
+
+`--json` prints the same result as JSON, for scripts and AI agents.
+
+### The two output files
+
+Every run writes two files next to snapshot 3 (or into `--out-dir`). Open them in Chrome DevTools: open any tab, press F12, go to the **Memory** tab and click **Load profile**.
+
+| File | What's in it | Use it to |
+|---|---|---|
+| `snip3-leaks.heapsnapshot` | Only the leaked entries, plus the one root node every snapshot needs | See exactly what leaked, and how much, in the Summary view |
+| `snip3-retainers.heapsnapshot` | The leaked entries plus every entry on their shortest retainer paths, up to the GC roots | Click a leaked object and read in the **Retainers** pane why it's still alive |
+
+The extra entries in the retainers file are the things that hold on to the leak: the event emitter, its listener arrays, the module that exports it, and so on up to the root. They weren't allocated between snapshot 1 and 2, so they aren't part of the leak, but without them DevTools can't draw the chain. In the demo's listener run, the leaks file has the 3,131 leaked entries and the root; the retainers file adds 1,011 entries on their paths.
+
+In the leaks-only file, a leaked entry whose real holder isn't itself leaked hangs directly off the root, so its Retainers pane shows `[n] in (root)`. Chains between leaked entries are kept, though: a leaked `RequestContext` still shows the leaked closure and scope that hold it.
+
+DevTools' Summary never lists some of V8's own bookkeeping entries (mostly `(system)`), and how many it hides depends on how they're connected. So the Summary total can differ a little from snip3's count: in the demo run, DevTools' own "Objects allocated between Snapshot 1 and Snapshot 2" filter on snapshot 3 shows 2,845 entries, the leaks file shows 2,973, and snip3 counts 3,131. Your app's classes come out the same in all three (300 `RequestContext` in each).
+
+Only want one? Use `--output leaks` or `--output retainers`. `--no-out` writes neither and only prints the report.
+
+### Command reference
+
+```
+snip3 diff <snapshot1> <snapshot2> <snapshot3> [options]
+snip3 capture (--inspect <port|host:port|ws-url> | --pid <pid>) [options]
+
+  --output <which>  both (default), leaks, retainers or none
+  --no-out          same as --output none: only print the report
+  --out-dir <dir>   where to write the output files (default: next to snapshot 3)
+  --json            print the result as JSON
+  --top <n>         how many groups to list (default 15)
+
+capture only:
+  --trigger <cmd>   shell command that runs the suspect code between snapshot 1 and 2
+  --warmup <cmd>    shell command to run once before snapshot 1
+  --wait <seconds>  pause between snapshot 2 and 3 (default 60)
+  --dir <dir>       where to save the snapshots (default ./snip3-<time>)
+  --port <port>     inspector port to use with --pid (default 9229)
+```
+
+Exit codes: 0 done, 1 error, 2 bad arguments.
+
+### Using it as a library
+
+```js
+const { capture, diff, formatReport } = require('node-leak-hunter');
+
+// against a running process, with the trigger as a function
+const result = await capture({
+  inspect: 9229,
+  trigger: async () => { for (let i = 0; i < 300; i++) await fetch('http://localhost:3000/watch'); },
+  wait: 30_000,
+});
+console.log(formatReport(result));
+
+// or in a test, against the current process
+const inProcess = await capture({ self: true, trigger: () => runSuspectCode(), wait: 1_000, output: 'none' });
+const suspects = inProcess.leaked.groups.filter((g) => !g.internal);
+
+// or on snapshots you already have
+const fromFiles = await diff('s1.heapsnapshot', 's2.heapsnapshot', 's3.heapsnapshot', { output: 'leaks', outDir: 'out' });
+console.log(fromFiles.outputs.leaks?.file);
+```
+
+It's written in TypeScript, so the types come with it (`import { capture, type CaptureOptions } from 'node-leak-hunter'`). The demo server's [`hunt`](./express-example/src/scripts/hunt.ts) script uses the library this way.
+
+### Limits and safety
+
+- **One process.** All three snapshots must come from the same running process: after a restart, ids start over. Worker threads have their own heaps and aren't included.
+- **Snapshots pause the app.** Taking a heap snapshot stops the process for a moment (about a second per few hundred MB) and can temporarily use extra memory. Prefer staging or a single instance taken out of the load balancer.
+- **Memory for the comparison.** snip3 reads snapshots as a stream, so files bigger than 512 MB work, but it needs roughly the size of snapshot 3 in free memory.
+- **The inspector is powerful.** Anyone who can reach it can run code in your process. Keep it on `127.0.0.1` (the default), and turn it off afterwards.
+- **Retained sizes in the output files are partial.** DevTools recalculates them from the smaller graph, so they're lower than in the full heap. Counts and self sizes are exact; for full retained sizes, open snapshot 3 itself and use the "Objects allocated between Snapshot 1 and Snapshot 2" filter.
+
+### Working on snip3
+
+The tool is TypeScript: the code is in [`src/`](./src), the command in [`bin/`](./bin) and the tests in [`test/`](./test). `npm install` builds it into `dist/` (git ignores that folder), and so does installing it from GitHub.
+
+```bash
+npm install      # installs TypeScript and builds dist/
+npm test         # builds, then runs the tests (they start a small leaky server and hunt in it)
+```
 
 ## License
 
