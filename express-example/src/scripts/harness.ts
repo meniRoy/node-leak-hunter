@@ -3,17 +3,12 @@ import { join } from 'node:path';
 
 export interface RunningServer {
   baseUrl: string;
-  /** The server's inspector WebSocket URL, when started with { inspect: true }. */
   inspectUrl?: string;
   stop(): Promise<void>;
 }
 
 let nextPort = 4100 + Math.floor(Math.random() * 500);
 
-/**
- * Starts dist/server.js in its own process with --expose-gc, and waits until it is listening.
- * With inspect: true it also opens the inspector on a free port, so tools can attach to it.
- */
 export function startServer(env: Record<string, string> = {}, options: { inspect?: boolean } = {}): Promise<RunningServer> {
   const port = nextPort++;
   const serverJs = join(__dirname, '..', 'server.js');
@@ -28,7 +23,6 @@ export function startServer(env: Record<string, string> = {}, options: { inspect
     child.once('exit', (code) => reject(new Error(`server exited early with code ${code}`)));
     let listening = false;
     let inspectUrl: string | undefined;
-    // stderr carries the inspector URL and warnings (MaxListenersExceededWarning); always drain it
     child.stderr!.on('data', (chunk: Buffer) => {
       const m = /Debugger listening on (ws:\/\/\S+)/.exec(chunk.toString());
       if (m) { inspectUrl = m[1]; ready(); }
@@ -53,10 +47,6 @@ export function startServer(env: Record<string, string> = {}, options: { inspect
   });
 }
 
-/**
- * Sends `count` GET requests to `path`, `concurrency` at a time, optionally pausing `delayMs` after each.
- * Each request gets a unique ?user= value.
- */
 export async function hit(baseUrl: string, path: string, count: number, concurrency = 10, delayMs = 0): Promise<void> {
   let sent = 0;
   const worker = async () => {
@@ -71,7 +61,6 @@ export async function hit(baseUrl: string, path: string, count: number, concurre
   await Promise.all(Array.from({ length: concurrency }, worker));
 }
 
-/** Heap used by the server after a forced full GC. */
 export async function serverHeapUsed(baseUrl: string): Promise<number> {
   const res = await fetch(`${baseUrl}/debug/memory`);
   const body = (await res.json()) as { heapUsedBytes: number; gcRan: boolean };

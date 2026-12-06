@@ -54,8 +54,9 @@ the comparison. Run it from a second terminal while the app runs.
      `curl` loop, a script that enqueues jobs. It must finish; snip3 waits for it.
    - `--wait` must be longer than the app's request timeouts, cache TTLs, batch and flush intervals.
      60 s is a good default; use more if the app holds data longer.
-   - Without `--json` you get a readable report on stdout. The snapshots and the leak snapshot are saved
-     in `./snip3-<time>/` (`--dir` to choose).
+   - Without `--json` you get a readable report on stdout. The three snapshots and two output files
+     are saved in `./snip3-<time>/` (`--dir` to choose): `snip3-leaks.heapsnapshot` (only the leaked
+     entries) and `snip3-retainers.heapsnapshot` (the leaked entries plus their retainer chains).
 4. If the user already has snapshots (DevTools "Save", `--heapsnapshot-signal`, `v8.writeHeapSnapshot()`),
    compare them instead: `npx github:meniRoy/node-leak-hunter diff s1.heapsnapshot s2.heapsnapshot s3.heapsnapshot --json`.
    All three must come from the same process, in order, with the action run between 1 and 2 and a
@@ -102,8 +103,9 @@ How to find the culprit:
    | `global` / `globalThis` property | accidental global (missing `const`/`let`, `global.x =`) | declare variables; `'use strict'` |
    | Promise, `PromiseReaction` chains | promises that never settle, unbounded queues | timeouts, bounded concurrency |
    | `Node / ...` handles, sockets, streams | resources not closed/destroyed | `destroy()`/`close()` on error paths too |
-5. Open `snip3-leaks.heapsnapshot` in Chrome DevTools (Memory tab > Load profile) if you need to see all
-   retainers of an object, not just the shortest path. It contains only the suspects and their paths.
+5. If you need more than the shortest path, open `snip3-retainers.heapsnapshot` in Chrome DevTools
+   (Memory tab > Load profile), click a leaked object and read its Retainers pane.
+   `snip3-leaks.heapsnapshot` holds only the leaked entries: use it to browse what leaked in the Summary.
 
 ## Step 4: Fix and verify
 
@@ -115,7 +117,7 @@ How to find the culprit:
    accumulate:
    ```js
    const { capture } = require('node-leak-hunter');
-   const result = await capture({ self: true, trigger: () => runActionNTimes(200), wait: 1000, out: false });
+   const result = await capture({ self: true, trigger: () => runActionNTimes(200), wait: 1000, output: 'none' });
    const leaked = result.leaked.groups.find((g) => g.label === 'RequestContext' && !g.internal);
    assert.ok(!leaked, `RequestContext leaked: ${leaked?.count}`);
    ```
@@ -136,5 +138,5 @@ How to find the culprit:
 
 Tell the user: what leaks (class and count per trigger call), the retainer path in plain words ("each
 request adds a listener to `appEvents` and never removes it; the listener keeps its `RequestContext`
-alive"), the fix, and how you verified it (before/after numbers). Include the path to
-`snip3-leaks.heapsnapshot` so they can inspect it in DevTools.
+alive"), the fix, and how you verified it (before/after numbers). Include the paths to the two output
+files so they can inspect them in DevTools.

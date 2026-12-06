@@ -25,7 +25,6 @@ for (const scenario of scenarios) {
   app.get(`/fixed/${scenario.name}`, scenario.fixed);
 }
 
-// Debug endpoints. Handy for a demo; never expose anything like this in production.
 app.get('/debug/memory', (_req, res) => {
   const gcRan = forceGc();
   res.json({ heapUsedBytes: heapUsedBytes(), gcRan });

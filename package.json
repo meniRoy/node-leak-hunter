@@ -17,20 +17,26 @@
     "debugging",
     "garbage-collection"
   ],
-  "main": "src/index.js",
-  "types": "src/index.d.ts",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
   "bin": {
-    "snip3": "bin/snip3.js"
+    "snip3": "dist/bin/snip3.js"
   },
   "files": [
-    "bin",
-    "src",
+    "dist/src",
+    "dist/bin",
     "skills"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
+    "build": "tsc -p .",
+    "prepare": "npm run build",
+    "test": "npm run build && node --test --test-concurrency=1 \"dist/test/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
   }
 }

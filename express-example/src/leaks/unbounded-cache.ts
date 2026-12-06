@@ -3,7 +3,6 @@ import { BoundedCache } from '../lib/bounded-cache';
 import { makePayload } from '../lib/payload';
 import type { Scenario } from './scenario';
 
-/** An expensive-to-build report that we cache per user. */
 export class UserReport {
   constructor(
     readonly userId: string,
@@ -16,8 +15,6 @@ function buildReport(userId: string): UserReport {
   return new UserReport(userId, makePayload());
 }
 
-// LEAKY: a module-level Map lives as long as the process.
-// Every new user adds an entry, and nothing ever removes one.
 const leakyCache = new Map<string, UserReport>();
 
 function leaky(req: Request, res: Response): void {
@@ -30,9 +27,8 @@ function leaky(req: Request, res: Response): void {
   res.json({ userId, cachedReports: leakyCache.size });
 }
 
-// FIXED: same cache, but bounded. The least recently used report is evicted
-// once the cache is full, so memory use stays flat no matter how many users come by.
-const fixedCache = new BoundedCache<string, UserReport>(50);
+const MAX_CACHED_REPORTS = 50;
+const fixedCache = new BoundedCache<string, UserReport>(MAX_CACHED_REPORTS);
 
 function fixed(req: Request, res: Response): void {
   const userId = String(req.query.user ?? 'anonymous');
