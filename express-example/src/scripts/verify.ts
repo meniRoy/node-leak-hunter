@@ -1,12 +1,3 @@
-/**
- * Proves every scenario behaves as advertised: the leaky version grows the heap,
- * the fixed version does not.
- *
- *   npm run verify
- *
- * Each run gets a fresh server, warms it up, measures heapUsed after a full GC,
- * sends REQUESTS requests, and measures again. Exits with code 1 if any expectation fails.
- */
 import { scenarios } from '../leaks';
 import { PAYLOAD_KB } from '../lib/payload';
 import { hit, mb, serverHeapUsed, startServer } from './harness';
@@ -15,9 +6,8 @@ const REQUESTS = 500;
 const WARMUP_REQUESTS = 50;
 const MB = 1024 * 1024;
 
-// A leak retains one ~20 KB payload per request, so 500 requests should retain about 10 MB.
-// The leaky version must keep at least half of that; the fixed version must stay under 2 MB.
-const LEAKY_MIN_GROWTH = 0.5 * REQUESTS * PAYLOAD_KB * 1024;
+const BYTES_RETAINED_IF_EVERY_REQUEST_LEAKS = REQUESTS * PAYLOAD_KB * 1024;
+const LEAKY_MIN_GROWTH = BYTES_RETAINED_IF_EVERY_REQUEST_LEAKS / 2;
 const FIXED_MAX_GROWTH = 2 * MB;
 
 interface Result {

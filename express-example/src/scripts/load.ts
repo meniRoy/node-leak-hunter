@@ -1,11 +1,3 @@
-/**
- * Sends traffic to a running server.
- *
- *   npm run load -- /leaky/listener 500
- *   npm run load -- /fixed/listener 500
- *
- * Set TARGET to point at a server that is not on http://localhost:3000.
- */
 import { hit } from './harness';
 
 async function main() {
