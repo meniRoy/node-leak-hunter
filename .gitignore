@@ -2,9 +2,13 @@
 node_modules/
 dist/
 
-# Heap snapshots written by the example
+# Heap snapshots written by the example and by snip3
 *.heapsnapshot
 snapshots/
+snip3-*/
+
+# Local scratch files
+scratch/
 
 # Logs and local environment
 *.log

@@ -1,0 +1,36 @@
+{
+  "name": "node-leak-hunter",
+  "version": "0.1.0",
+  "description": "Find memory leaks in Node.js with three heap snapshots (the Snip3 method): a CLI and library that takes the snapshots, keeps only what leaked, and writes it as a .heapsnapshot for Chrome DevTools.",
+  "license": "MIT",
+  "author": "Meni Roy",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/meniRoy/node-leak-hunter.git"
+  },
+  "keywords": [
+    "nodejs",
+    "memory-leak",
+    "heap-snapshot",
+    "v8",
+    "devtools",
+    "debugging",
+    "garbage-collection"
+  ],
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "bin": {
+    "snip3": "bin/snip3.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "skills"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
+  }
+}
