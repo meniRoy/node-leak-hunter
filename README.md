@@ -7,7 +7,7 @@ This repository is a guide plus a small Express server ([`express-example/`](./e
 - measure each leak and show that its fix keeps memory flat (`npm run verify`)
 - find the leaking class automatically with the three-snapshot method described below (`npm run hunt`)
 
-There is also a meetup talk based on this guide: open [`talk/slides.html`](./talk/slides.html) in a browser (arrow keys to move, N for speaker notes).
+There is also a meetup talk based on this guide, with speaker notes: [`talk/Hunting-Memory-Leaks-in-Nodejs.pptx`](./talk/Hunting-Memory-Leaks-in-Nodejs.pptx). It opens in PowerPoint, Keynote and LibreOffice; for Google Slides, upload it to Google Drive and open it with Google Slides. To just read it on GitHub, open the [PDF copy](./talk/Hunting-Memory-Leaks-in-Nodejs.pdf).
 
 Most of the ideas apply to browser JavaScript too, especially heap snapshot comparison.
 
