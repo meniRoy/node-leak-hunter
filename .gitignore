@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Heap snapshots written by the example
+*.heapsnapshot
+snapshots/
+
+# Logs and local environment
+*.log
+.env
+.env.*
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
